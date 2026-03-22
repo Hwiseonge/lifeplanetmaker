@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>생명 행성 생성 시뮬레이터</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1a1a2e; color: white; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        h1 { color: #e94560; }
+        .main-container { display: flex; gap: 40px; background: rgba(255, 255, 255, 0.05); padding: 30px; border-radius: 15px; border: 1px solid #444; }
+        
+        /* 설정 패널 */
+        .controls { width: 350px; }
+        .control-group { margin-bottom: 15px; }
+        label { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 5px; color: #aaa; }
+        .value-display { color: #e94560; font-family: monospace; }
+        input[type=range] { width: 100%; cursor: pointer; }
+        button#generate-btn { width: 100%; padding: 15px; background-color: #e94560; border: none; border-radius: 8px; color: white; font-size: 1.2em; cursor: pointer; margin-top: 20px; transition: background 0.2s; }
+        button#generate-btn:hover { background-color: #ff577a; }
+
+        /* 결과 패널 */
+        .result-panel { width: 400px; text-align: center; }
+        canvas#planetCanvas { background: black; border-radius: 50%; box-shadow: 0 0 30px rgba(0, 0, 0, 0.5); margin-bottom: 20px; }
+        #hab-score-section { background: rgba(0, 0, 0, 0.3); padding: 20px; border-radius: 10px; margin-top: 20px; }
+        #hab-probability { font-size: 2.5em; font-weight: bold; color: #ffcc00; margin: 10px 0; }
+        #planet-desc { color: #ccc; line-height: 1.6; }
+    </style>
+</head>
+<body>
+
+    <h1>✨ 생명 행성 생성 시뮬레이터</h1>
+
+    <div class="main-container">
+        <div class="controls">
+            <h2>⚙️ 행성 조건 설정</h2>
+            
+            <div class="control-group">
+                <label>중심별의 광도 (Relative Sun): <span id="lum-val" class="value-display">1.0</span></label>
+                <input type="range" id="luminosity" min="0.1" max="2.0" step="0.1" value="1.0">
+            </div>
+            
+            <div class="control-group">
+                <label>행성 질량 (Earth Masses): <span id="mass-val" class="value-display">1.0</span></label>
+                <input type="range" id="mass" min="0.1" max="5.0" step="0.1" value="1.0">
+            </div>
+            
+            <div class="control-group">
+                <label>대기 밀도 (Relative Earth): <span id="atm-val" class="value-display">1.0</span></label>
+                <input type="range" id="atmosphere" min="0.0" max="3.0" step="0.1" value="1.0">
+            </div>
+
+            <div class="control-group">
+                <label>자기장 세기 (Relative Earth): <span id="mag-val" class="value-display">1.0</span></label>
+                <input type="range" id="magnetic" min="0.0" max="2.0" step="0.1" value="1.0">
+            </div>
+
+            <div class="control-group">
+                <label>물의 비율 (%): <span id="water-val" class="value-display">70</span>%</label>
+                <input type="range" id="water" min="0" max="100" step="1" value="70">
+            </div>
+
+            <div class="control-group">
+                <label>이산화탄소 비율 (%): <span id="co2-val" class="value-display">0.04</span>%</label>
+                <input type="range" id="co2" min="0" max="10" step="0.01" value="0.04">
+            </div>
+
+            <div class="control-group">
+                <label>산소 비율 (%): <span id="o2-val" class="value-display">21</span>%</label>
+                <input type="range" id="o2" min="0" max="40" step="1" value="21">
+            </div>
+
+            <div class="control-group">
+                <label>행성 나이 (Billion Years): <span id="age-val" class="value-display">4.5</span></label>
+                <input type="range" id="age" min="0.1" max="10.0" step="0.1" value="4.5">
+            </div>
+
+            <button id="generate-btn">행성 만들기!</button>
+        </div>
+
+        <div class="result-panel">
+            <h2>🪐 당신의 행성</h2>
+            <canvas id="planetCanvas" width="350" height="350"></canvas>
+            
+            <div id="hab-score-section">
+                <div>생명체 거주 가능 확률 (HPI)</div>
+                <div id="hab-probability">??%</div>
+                <p id="planet-desc">조건을 설정하고 '행성 만들기'를 눌러주세요.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 슬라이더 값 업데이트 ---
+        const sliders = document.querySelectorAll('input[type=range]');
+        sliders.forEach(slider => {
+            slider.addEventListener('input', e => {
+                document.getElementById(e.target.id + '-val').innerText = e.target.value;
+            });
+        });
+
+        // --- 메인 로직 ---
+        document.getElementById('generate-btn').addEventListener('click', generatePlanet);
+        const canvas = document.getElementById('planetCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function generatePlanet() {
+            // 1. 사용자 입력값 가져오기
+            const inputs = {
+                lum: parseFloat(document.getElementById('luminosity').value),
+                mass: parseFloat(document.getElementById('mass').value),
+                atm: parseFloat(document.getElementById('atmosphere').value),
+                mag: parseFloat(document.getElementById('magnetic').value),
+                water: parseInt(document.getElementById('water').value),
+                co2: parseFloat(document.getElementById('co2').value),
+                o2: parseInt(document.getElementById('o2').value),
+                age: parseFloat(document.getElementById('age').value)
+            };
+
+            // 2. 생명 거주 가능 확률 계산 (핵심 로직 - 단순화된 모델)
+            const result = calculateHabitability(inputs);
+
+            // 3. 결과 표시 및 행성 시각화
+            document.getElementById('hab-probability').innerText = result.probability + '%';
+            document.getElementById('planet-desc').innerText = result.description;
+            
+            // 시각화: 캔버스에 그리기
+            visualizePlanet(inputs, result);
+        }
+
+        // --- 확률 계산 및 설명 생성 함수 (매우 단순화된 모델) ---
+        function calculateHabitability(in) {
+            let score = 0;
+            let description = "";
+
+            // A. 중심별의 영향 (너무 밝거나 어두우면 탈락)
+            if (in.lum >= 0.8 && in.lum <= 1.2) score += 20; // 최적 (태양과 유사)
+            else if (in.lum >= 0.5 && in.lum <= 1.5) score += 10; // 양호
+            else if (in.lum > 1.8 || in.lum < 0.3) score -= 30; // 가혹함
+
+            // B. 질량 (대기 유지 능력)
+            if (in.mass >= 0.7 && in.mass <= 1.5) score += 15; // 최적
+            else if (in.mass < 0.4) { score -= 20; description += "질량이 너무 작아 대기를 유지하지 못했습니다. "; }
+            else if (in.mass > 3.0) { score -= 10; description += "강력한 중력과 대기압을 가집니다. "; }
+
+            // C. 대기 (너무 희박하거나 조밀하면 탈락)
+            if (in.atm >= 0.5 && in.atm <= 1.5) score += 15;
+            else if (in.atm < 0.1) { score -= 25; description += "희박한 대기로 생명이 살 수 없습니다. "; }
+            else if (in.atm > 2.5) { score -= 15; description += "짙은 대기로 인한 고온고압 환경입니다. "; }
+
+            // D. 자기장 (방사선 보호)
+            if (in.mag >= 0.8) score += 10;
+            else { score -= 20; description += "희박한 자기장으로 우주 방사선에 노출되었습니다. "; }
+
+            // E. 물 (생명의 필수)
+            if (in.water >= 20 && in.water <= 80) score += 15; // 최적
+            else if (in.water > 95) { score -= 5; description += "전체가 바다로 덮여 있습니다. 육지가 없습니다. "; }
+            else if (in.water < 5) { score -= 15; description += "물이 거의 없는 황량한 사막 행성입니다. "; }
+
+            // F. 이산화탄소 (온실 효과)
+            if (in.co2 >= 0.01 && in.co2 <= 0.5) score += 10; // 양호
+            else if (in.co2 > 5.0) { score -= 25; description += "극심한 이산화탄소로 인한 폭주 온실효과가 발생했습니다. "; } // 금성
+
+            // G. 산소 (복잡한 생명체용)
+            if (in.o2 >= 15) score += 10;
+            else { description += "낮은 산소 농도로 지적 생명체가 발달하기 어렵습니다. "; }
+
+            // H. 나이 (복잡성 진화)
+            if (in.age >= 3.0 && in.age <= 7.0) score += 5; // 진화하기 충분한 시간
+            else if (in.age < 1.0) { score -= 10; description += "행성이 너무 젊어 생명이 진화할 시간이 부족했습니다. "; }
+
+            // 최종 점수를 0~100 사이로 조정
+            let probability = Math.max(0, Math.min(100, score));
+            if (probability >= 80) description = "놀랍습니다! 지구와 매우 흡사한 최적의 환경을 가졌습니다. 복잡한 생명체와 문명 발생이 유력합니다.";
+            else if (probability >= 50) description = description || "생명체가 거주 가능한 행성입니다. 원시적인 생명체나 단순한 다세포 생물이 번성할 수 있습니다.";
+            else description = description || "생명체가 살기에는 다소 가혹하거나 부적합한 환경입니다. 극한 환경에 적응한 생물만이 존재할 수 있습니다.";
+
+            return { probability, description };
+        }
+
+        // --- 캔버스 시각화 함수 (절차적 텍스처) ---
+        function visualizePlanet(in, res) {
+            // 캔버스 초기화
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const r = canvas.width / 2;
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            // 1. 행성 기본 형태 (그라데이션 구)
+            let grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+            grd.addColorStop(0.3, getPlanetColor(in, res));
+            grd.addColorStop(1, '#000000'); // 테두리 어둡게
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+            ctx.fillStyle = grd;
+            ctx.fill();
+
+            // 2. 물과 육지 그리기 (물 비율에 따라)
+            if (in.water > 0) {
+                // 물 (파란색) - 기본 칠하기
+                ctx.fillStyle = getWaterColor(in);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r - 2, 0, 2 * Math.PI); // 약간 안쪽
+                ctx.fill();
+
+                // 육지 (초록/갈색) - 단순한 얼룩 형태
+                const landColors = [getLandColor(in, res), "#d2b48c", "#8b4513"]; // 다양한 육지 색
+                for (let i = 0; i < (100 - in.water) / 10; i++) { // 육지 비율에 비례
+                    const x = Math.random() * canvas.width;
+                    const y = Math.random() * canvas.height;
+                    const landR = Math.random() * 50 + 20; // 육지 덩어리 크기
+                    
+                    ctx.fillStyle = landColors[Math.floor(Math.random() * landColors.length)];
+                    ctx.beginPath();
+                    ctx.arc(x, y, landR, 0, 2 * Math.PI);
+                    ctx.fill();
+                }
+            }
+
+            // 3. 대기 효과 (대기 밀도에 따라)
+            if (in.atm > 0.1) {
+                const atmColor = getAtmosphereColor(in);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r + 5, 0, 2 * Math.PI); // 약간 크게
+                ctx.strokeStyle = atmColor + (in.atm > 1.5 ? "80" : "40"); // 대기 밀도에 따라 투명도 조절
+                ctx.lineWidth = Math.min(20, in.atm * 8);
+                ctx.stroke();
+            }
+
+            // 4. 그림자 효과 (우측 하단)
+            let shadowGrd = ctx.createRadialGradient(cx + r * 0.5, cy + r * 0.5, 0, cx + r * 0.5, cy + r * 0.5, r * 1.3);
+            shadowGrd.addColorStop(0, "rgba(0, 0, 0, 0)");
+            shadowGrd.addColorStop(1, "rgba(0, 0, 0, 0.9)");
+
+            ctx.fillStyle = shadowGrd;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+
+        // --- 색상 결정 보조 함수들 ---
+        function getPlanetColor(in, res) { // 기본 색
+            if (res.probability < 20) return "#444"; // 생명 불가능
+            if (in.water > 90) return "#0000ff"; // 완전 바다
+            if (in.water < 10) return "#d2b48c"; // 사막
+            return "#6a5acd"; // 중간형
+        }
+        function getWaterColor(in) { // 바다 색
+            if (in.co2 > 5) return "#ff4500"; // 극심한 온실가스 (붉은 바다)
+            if (in.lum < 0.4) return "#00008b"; // 어두운 별 (짙은 파랑)
+            return "#0077be"; // 일반 바다
+        }
+        function getLandColor(in, res) { // 육지 색
+            if (in.o2 > 20 && res.probability > 60) return "#228b22"; // 일반적인 초록 (식물)
+            if (in.co2 > 5) return "#8b0000"; // 고온 (갈색/붉은)
+            if (in.lum < 0.4) return "#dcdcdc"; // 어두운 별 (눈/얼음)
+            return "#a52a2a"; // 갈색
+        }
+        function getAtmosphereColor(in) { // 대기 색
+            if (in.co2 > 5) return "#ff8c00"; // 짙은 CO2 (오렌지/노랑)
+            if (in.atm > 2) return "#ffffff"; // 매우 짙음 (하얀색)
+            return "#b0e0e6"; // 일반 대기 (하늘색)
+        }
+
+        // 초기 화면 그리기
+        visualizePlanet({water: 0}, {probability: 0}); 
+
+    </script>
+</body>
+</html>
